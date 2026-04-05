@@ -1,224 +1,159 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { CheckIcon, PlusIcon, KeyIcon } from './icons.js';
+import { useState, useEffect, useRef } from 'react';
+import { PlusIcon } from './icons.js';
+import { SecretRow, VariableRow, Dialog } from './settings-shared.js';
 import {
   getGitHubConfig,
   updateGitHubSecret,
   updateGitHubVariable,
+  deleteGitHubSecretAction,
+  deleteGitHubVariableAction,
   getApiKeySettings,
   updateApiKeySetting,
   regenerateWebhookSecret,
 } from '../actions.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Shared row components
+// Add item dialogs
 // ─────────────────────────────────────────────────────────────────────────────
 
-function SecretRow({ name, label, onUpdate }) {
-  const [editing, setEditing] = useState(false);
+function AddSecretDialog({ open, onAdd, onCancel }) {
+  const [name, setName] = useState('');
   const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState(null);
+  const nameRef = useRef(null);
+
+  useEffect(() => {
+    if (open) {
+      setName('');
+      setValue('');
+      setError(null);
+      setSaving(false);
+      setTimeout(() => nameRef.current?.focus(), 50);
+    }
+  }, [open]);
 
   const handleSave = async () => {
-    if (!value) return;
+    const trimmed = name.trim().toUpperCase();
+    if (!trimmed || !value) return;
     setSaving(true);
     setError(null);
-    const result = await onUpdate(name, value);
+    const result = await onAdd(trimmed, value);
     setSaving(false);
     if (result?.success) {
-      setEditing(false);
-      setValue('');
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
+      onCancel();
     } else {
-      setError(result?.error || 'Failed to set secret');
+      setError(result?.error || 'Failed to add secret');
     }
   };
 
-  if (editing) {
-    return (
-      <div className="flex flex-col gap-2 py-3">
+  return (
+    <Dialog open={open} onClose={onCancel} title="Add Secret">
+      <div className="space-y-3">
         <div>
-          <div className="text-sm font-medium">{label}</div>
-          <div className="text-xs text-muted-foreground font-mono">{name}</div>
+          <label className="text-xs font-medium mb-1 block">Name</label>
+          <input
+            ref={nameRef}
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ''))}
+            placeholder="MY_SECRET"
+            className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-foreground"
+            onKeyDown={(e) => e.key === 'Enter' && handleSave()}
+          />
         </div>
-        {error && <p className="text-xs text-destructive">{error}</p>}
-        <div className="flex items-center gap-2">
+        <div>
+          <label className="text-xs font-medium mb-1 block">Value</label>
           <input
             type="password"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder="Enter value..."
-            autoFocus
-            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-foreground"
+            className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-foreground"
             onKeyDown={(e) => e.key === 'Enter' && handleSave()}
           />
-          <button onClick={handleSave} disabled={!value || saving}
-            className="rounded-md px-2.5 py-1.5 text-xs font-medium bg-foreground text-background hover:bg-foreground/90 disabled:opacity-50">
-            {saving ? 'Saving...' : 'Save'}
-          </button>
-          <button onClick={() => { setEditing(false); setValue(''); setError(null); }}
-            className="rounded-md px-2.5 py-1.5 text-xs font-medium border border-border text-muted-foreground hover:text-foreground">
-            Cancel
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between py-3">
-      <div>
-        <div className="text-sm font-medium">{label}</div>
-        <div className="text-xs text-muted-foreground font-mono">{name}</div>
-      </div>
-      <button onClick={() => setEditing(true)}
-        className={`rounded-md px-2.5 py-1.5 text-xs font-medium border shrink-0 self-start sm:self-auto ${
-          saved ? 'border-green-500 text-green-600' : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground'
-        }`}>
-        {saved ? <span className="inline-flex items-center gap-1"><CheckIcon size={12} /> Saved</span> : 'Set'}
-      </button>
-    </div>
-  );
-}
-
-function VariableRow({ name, label, onUpdate }) {
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState(null);
-
-  const handleSave = async () => {
-    setSaving(true);
-    setError(null);
-    const result = await onUpdate(name, value);
-    setSaving(false);
-    if (result?.success) {
-      setEditing(false);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    } else {
-      setError(result?.error || 'Failed to set variable');
-    }
-  };
-
-  if (editing) {
-    return (
-      <div className="flex flex-col gap-2 py-3">
-        <div>
-          <div className="text-sm font-medium">{label}</div>
-          <div className="text-xs text-muted-foreground font-mono">{name}</div>
         </div>
         {error && <p className="text-xs text-destructive">{error}</p>}
-        <div className="flex items-center gap-2">
-          <input type="text" value={value} onChange={(e) => setValue(e.target.value)}
-            placeholder="Enter value..." autoFocus
-            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-foreground"
-            onKeyDown={(e) => e.key === 'Enter' && handleSave()} />
-          <button onClick={handleSave} disabled={saving}
-            className="rounded-md px-2.5 py-1.5 text-xs font-medium bg-foreground text-background hover:bg-foreground/90 disabled:opacity-50">
-            {saving ? 'Saving...' : 'Save'}
-          </button>
-          <button onClick={() => { setEditing(false); setValue(''); setError(null); }}
-            className="rounded-md px-2.5 py-1.5 text-xs font-medium border border-border text-muted-foreground hover:text-foreground">
-            Cancel
-          </button>
-        </div>
       </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between py-3">
-      <div>
-        <div className="text-sm font-medium">{label}</div>
-        <div className="text-xs text-muted-foreground font-mono">{name}</div>
+      <div className="flex justify-end gap-2 mt-5">
+        <button onClick={onCancel} className="rounded-md px-3 py-1.5 text-sm font-medium border border-border text-muted-foreground hover:text-foreground transition-colors">Cancel</button>
+        <button onClick={handleSave} disabled={!name.trim() || !value || saving}
+          className="rounded-md px-3 py-1.5 text-sm font-medium bg-foreground text-background hover:bg-foreground/90 disabled:opacity-50 transition-colors">
+          {saving ? 'Saving...' : 'Save'}
+        </button>
       </div>
-      <button onClick={() => setEditing(true)}
-        className={`rounded-md px-2.5 py-1.5 text-xs font-medium border shrink-0 self-start sm:self-auto ${
-          saved ? 'border-green-500 text-green-600' : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground'
-        }`}>
-        {saved ? <span className="inline-flex items-center gap-1"><CheckIcon size={12} /> Saved</span> : 'Set'}
-      </button>
-    </div>
+    </Dialog>
   );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Add custom secret/variable form
-// ─────────────────────────────────────────────────────────────────────────────
-
-function AddItemForm({ type, onAdd, onCancel }) {
+function AddVariableDialog({ open, onAdd, onCancel }) {
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const nameRef = useRef(null);
 
-  const isSecret = type === 'secret';
+  useEffect(() => {
+    if (open) {
+      setName('');
+      setValue('');
+      setError(null);
+      setSaving(false);
+      setTimeout(() => nameRef.current?.focus(), 50);
+    }
+  }, [open]);
 
   const handleSave = async () => {
     const trimmedName = name.trim().toUpperCase();
-    if (!trimmedName || (!value && isSecret)) return;
+    if (!trimmedName) return;
     setSaving(true);
     setError(null);
     const result = await onAdd(trimmedName, value);
     setSaving(false);
     if (result?.success) {
-      setName('');
-      setValue('');
       onCancel();
     } else {
-      setError(result?.error || `Failed to add ${type}`);
+      setError(result?.error || 'Failed to add variable');
     }
   };
 
   return (
-    <div className="rounded-lg border border-dashed bg-card p-4 mb-4">
-      <div className="flex flex-col gap-3">
+    <Dialog open={open} onClose={onCancel} title="Add Variable">
+      <div className="space-y-3">
         <div>
-          <label className="text-xs font-medium mb-1.5 block">Name</label>
+          <label className="text-xs font-medium mb-1 block">Name</label>
           <input
+            ref={nameRef}
             type="text"
             value={name}
-            onChange={(e) => setName(e.target.value.toUpperCase())}
-            placeholder={isSecret ? 'e.g. AGENT_MY_SECRET' : 'e.g. MY_VARIABLE'}
-            autoFocus
+            onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ''))}
+            placeholder="e.g. MY_VARIABLE"
             className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-foreground"
           />
         </div>
         <div>
-          <label className="text-xs font-medium mb-1.5 block">Value</label>
+          <label className="text-xs font-medium mb-1 block">Value</label>
           <input
-            type={isSecret ? 'password' : 'text'}
+            type="text"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder="Enter value..."
-            className={`w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-foreground ${!isSecret ? 'font-mono' : ''}`}
+            className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-foreground"
             onKeyDown={(e) => e.key === 'Enter' && handleSave()}
           />
         </div>
         {error && <p className="text-xs text-destructive">{error}</p>}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleSave}
-            disabled={!name.trim() || (!value && isSecret) || saving}
-            className="rounded-md px-2.5 py-1.5 text-xs font-medium bg-foreground text-background hover:bg-foreground/90 disabled:opacity-50"
-          >
-            {saving ? 'Saving...' : 'Save'}
-          </button>
-          <button
-            onClick={onCancel}
-            className="rounded-md px-2.5 py-1.5 text-xs font-medium border border-border text-muted-foreground hover:text-foreground"
-          >
-            Cancel
-          </button>
-        </div>
       </div>
-    </div>
+      <div className="flex justify-end gap-2 mt-5">
+        <button onClick={onCancel} className="rounded-md px-3 py-1.5 text-sm font-medium border border-border text-muted-foreground hover:text-foreground transition-colors">Cancel</button>
+        <button onClick={handleSave} disabled={!name.trim() || saving}
+          className="rounded-md px-3 py-1.5 text-sm font-medium bg-foreground text-background hover:bg-foreground/90 disabled:opacity-50 transition-colors">
+          {saving ? 'Saving...' : 'Save'}
+        </button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -229,9 +164,11 @@ function AddItemForm({ type, onAdd, onCancel }) {
 function useGitHubConfig() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [key, setKey] = useState(0);
 
   useEffect(() => {
     (async () => {
+      setLoading(true);
       try {
         const result = await getGitHubConfig();
         setData(result);
@@ -241,9 +178,11 @@ function useGitHubConfig() {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [key]);
 
-  return { data, loading };
+  const reload = () => setKey((k) => k + 1);
+
+  return { data, loading, reload };
 }
 
 function NotConfigured() {
@@ -258,83 +197,8 @@ function NotConfigured() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Tokens sub-tab — GH_TOKEN + GH_WEBHOOK_SECRET (moved from API Keys)
+// Tokens sub-tab — GH_TOKEN + GH_WEBHOOK_SECRET
 // ─────────────────────────────────────────────────────────────────────────────
-
-function TokenSecretRow({ label, isSet, onSave, onRegenerate, saving }) {
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState('');
-
-  const handleSave = async () => {
-    await onSave(value);
-    setEditing(false);
-    setValue('');
-  };
-
-  if (editing) {
-    return (
-      <div className="flex flex-col gap-2 py-3">
-        <div className="flex items-center gap-2">
-          <KeyIcon size={14} className="text-muted-foreground shrink-0" />
-          <span className="text-sm font-medium">{label}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <input
-            type="password"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            placeholder="Enter value..."
-            autoFocus
-            className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-foreground"
-            onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-          />
-          <button
-            onClick={handleSave}
-            disabled={!value || saving}
-            className="rounded-md px-2.5 py-1.5 text-xs font-medium bg-foreground text-background hover:bg-foreground/90 disabled:opacity-50"
-          >
-            Save
-          </button>
-          <button
-            onClick={() => { setEditing(false); setValue(''); }}
-            className="rounded-md px-2.5 py-1.5 text-xs font-medium border border-border text-muted-foreground hover:text-foreground"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between py-3">
-      <div className="flex items-center gap-2">
-        <KeyIcon size={14} className="text-muted-foreground shrink-0" />
-        <span className="text-sm font-medium">{label}</span>
-      </div>
-      <div className="flex items-center gap-3">
-        <span className={`inline-flex items-center gap-1.5 text-xs ${isSet ? 'text-green-600 dark:text-green-400' : 'text-muted-foreground'}`}>
-          <span className={`w-1.5 h-1.5 rounded-full ${isSet ? 'bg-green-500' : 'bg-muted-foreground/40'}`} />
-          {isSet ? 'Configured' : 'Not set'}
-        </span>
-        {onRegenerate && isSet && (
-          <button
-            onClick={onRegenerate}
-            className="rounded-md px-2.5 py-1.5 text-xs font-medium border border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            Regenerate
-          </button>
-        )}
-        <button
-          onClick={() => setEditing(true)}
-          className="rounded-md px-2.5 py-1.5 text-xs font-medium border border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          {isSet ? 'Update' : 'Set'}
-        </button>
-      </div>
-    </div>
-  );
-}
 
 export function GitHubTokensPage() {
   const [settings, setSettings] = useState(null);
@@ -385,7 +249,7 @@ export function GitHubTokensPage() {
           <p className="text-sm text-muted-foreground">GitHub PAT used by the event handler for repository operations (branches, PRs).</p>
         </div>
         <div className="rounded-lg border bg-card p-4">
-          <TokenSecretRow
+          <SecretRow
             label="Personal Access Token"
             isSet={getStatus('GH_TOKEN')}
             saving={saving}
@@ -401,7 +265,7 @@ export function GitHubTokensPage() {
           <p className="text-sm text-muted-foreground">Used to verify incoming GitHub webhook signatures.</p>
         </div>
         <div className="rounded-lg border bg-card p-4">
-          <TokenSecretRow
+          <SecretRow
             label="Webhook Secret"
             isSet={getStatus('GH_WEBHOOK_SECRET')}
             saving={saving}
@@ -419,7 +283,7 @@ export function GitHubTokensPage() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function GitHubSecretsPage() {
-  const { data, loading } = useGitHubConfig();
+  const { data, loading, reload } = useGitHubConfig();
   const [showAdd, setShowAdd] = useState(false);
 
   if (loading) {
@@ -429,7 +293,15 @@ export function GitHubSecretsPage() {
   if (data?.error) return <NotConfigured />;
 
   const handleUpdate = async (name, value) => {
-    return await updateGitHubSecret(name, value);
+    const result = await updateGitHubSecret(name, value);
+    if (result?.success) reload();
+    return result;
+  };
+
+  const handleDelete = async (name) => {
+    const result = await deleteGitHubSecretAction(name);
+    if (result?.success) reload();
+    return result;
   };
 
   return (
@@ -437,29 +309,33 @@ export function GitHubSecretsPage() {
       <div className="flex items-center justify-between mb-4">
         <div>
           <h2 className="text-base font-medium">Secrets</h2>
-          <p className="text-sm text-muted-foreground">Encrypted values stored on GitHub for agent jobs. Values cannot be read back after setting.</p>
+          <p className="text-sm text-muted-foreground">Encrypted values stored on GitHub for use in GitHub Actions workflows.</p>
         </div>
-        {!showAdd && (
-          <button
-            onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium bg-foreground text-background hover:bg-foreground/90 shrink-0"
-          >
-            <PlusIcon size={14} />
-            Add secret
-          </button>
-        )}
+        <button
+          onClick={() => setShowAdd(true)}
+          className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium bg-foreground text-background hover:bg-foreground/90 shrink-0 transition-colors"
+        >
+          <PlusIcon size={14} />
+          Add secret
+        </button>
       </div>
-      {showAdd && (
-        <AddItemForm
-          type="secret"
-          onAdd={handleUpdate}
-          onCancel={() => setShowAdd(false)}
-        />
-      )}
+      <AddSecretDialog
+        open={showAdd}
+        onAdd={handleUpdate}
+        onCancel={() => setShowAdd(false)}
+      />
       <div className="rounded-lg border bg-card p-4">
         <div className="divide-y divide-border">
           {data.secrets.map((s) => (
-            <SecretRow key={s.name} name={s.name} label={s.label} onUpdate={handleUpdate} />
+            <SecretRow
+              key={s.name}
+              label={s.name}
+              mono
+              isSet={s.isSet}
+              onSave={(val) => handleUpdate(s.name, val)}
+              onDelete={() => handleDelete(s.name)}
+              icon={false}
+            />
           ))}
         </div>
       </div>
@@ -472,7 +348,7 @@ export function GitHubSecretsPage() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function GitHubVariablesPage() {
-  const { data, loading } = useGitHubConfig();
+  const { data, loading, reload } = useGitHubConfig();
   const [showAdd, setShowAdd] = useState(false);
 
   if (loading) {
@@ -482,7 +358,15 @@ export function GitHubVariablesPage() {
   if (data?.error) return <NotConfigured />;
 
   const handleUpdate = async (name, value) => {
-    return await updateGitHubVariable(name, value);
+    const result = await updateGitHubVariable(name, value);
+    if (result?.success) reload();
+    return result;
+  };
+
+  const handleDelete = async (name) => {
+    const result = await deleteGitHubVariableAction(name);
+    if (result?.success) reload();
+    return result;
   };
 
   return (
@@ -492,27 +376,23 @@ export function GitHubVariablesPage() {
           <h2 className="text-base font-medium">Variables</h2>
           <p className="text-sm text-muted-foreground">Configuration values for agent jobs.</p>
         </div>
-        {!showAdd && (
-          <button
-            onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium bg-foreground text-background hover:bg-foreground/90 shrink-0"
-          >
-            <PlusIcon size={14} />
-            Add variable
-          </button>
-        )}
+        <button
+          onClick={() => setShowAdd(true)}
+          className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium bg-foreground text-background hover:bg-foreground/90 shrink-0 transition-colors"
+        >
+          <PlusIcon size={14} />
+          Add variable
+        </button>
       </div>
-      {showAdd && (
-        <AddItemForm
-          type="variable"
-          onAdd={handleUpdate}
-          onCancel={() => setShowAdd(false)}
-        />
-      )}
+      <AddVariableDialog
+        open={showAdd}
+        onAdd={handleUpdate}
+        onCancel={() => setShowAdd(false)}
+      />
       <div className="rounded-lg border bg-card p-4">
         <div className="divide-y divide-border">
           {data.variables.map((v) => (
-            <VariableRow key={v.name} name={v.name} label={v.label} onUpdate={handleUpdate} />
+            <VariableRow key={v.name} name={v.name} isSet={v.isSet} currentValue={v.value} onUpdate={handleUpdate} onDelete={handleDelete} />
           ))}
         </div>
       </div>
